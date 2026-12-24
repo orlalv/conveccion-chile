@@ -549,7 +549,8 @@ def procesar_escena(T, rayos, t, prev, LON, LAT, px_km, mascs, dir_datos):
             "lugares": [[n, la, lo, "CL"] for n, la, lo in LUGARES] + [[n, la, lo, "X"] for n, la, lo in VECINOS]}
 
 # ---------------- Análisis de horas específicas ----------------
-def analizar(horas, LON, LAT, px_km, mascs, dir_out, punto=("Santiago", -33.45, -70.67), radio_km=60.0):
+def analizar(horas, LON, LAT, px_km, mascs, dir_out, punto=("Santiago", -33.45, -70.67), radio_km=60.0, caja=(-29.5, -38.0, -75.0, -68.5)):
+    cn, cs, co, ce = caja
     """Procesa imágenes de horas puntuales (UTC) y deja un informe y recortes de la zona central."""
     from PIL import ImageDraw
     os.makedirs(dir_out, exist_ok=True)
@@ -586,14 +587,14 @@ def analizar(horas, LON, LAT, px_km, mascs, dir_out, punto=("Santiago", -33.45, 
              f"percentil 10: {np.nanpercentile(Tc,10):.1f} °C · mediana {np.nanmedian(Tc):.1f} °C · "
              f"píxeles ≤ −40 °C: {100*np.mean(Tc<=-40):.0f} % · ≤ −20 °C: {100*np.mean(Tc<=-20):.0f} % · "
              f"rayos GLM: {n_ray if rayos is not None else 's/d'}"]
-        cz = [c for c in celdas if c["region"] == "chile" and -38.5 <= c["lat"] <= -29.5 and not c.get("oculta")]
+        cz = [c for c in celdas if cs - 0.5 <= c["lat"] <= cn and co <= c["lon"] <= ce and not c.get("oculta")]
         if cz:
-            r.append("Objetos detectados en la zona central (−29,5° a −38,5°):")
+            r.append(f"Objetos detectados en el recuadro ({cn}° a {cs}°):")
             for c in sorted(cz, key=lambda c: c["tmin"] if c["tmin"] is not None else 99):
                 r.append(f"- {c['tipo']} · {c['lugar']} · tope mín {c['tmin']} °C · medio {c['tmed']} °C · desv {c['desv']} · "
                          f"{c['area']} km² · rayos {c['rayos']} · {c.get('tendencia')} ({c.get('dT10')} °C/10 min)")
         else:
-            r.append("Ningún objeto marcado en la zona central.")
+            r.append("Ningún objeto marcado en el recuadro.")
         for c in [c for c in celdas if c.get("oculta") and abs(c["lat"] - plat) < 1 and abs(c["lon"] - plon) < 1.2]:
             tr = [p[3] for p in c.get("traza", []) if len(p) >= 4]
             r.append(f"  (candidata no marcada · {c['lugar']} · tope {c['tmin']} °C · {c['area']} km² · historia {tr})")
@@ -602,9 +603,9 @@ def analizar(horas, LON, LAT, px_km, mascs, dir_out, punto=("Santiago", -33.45, 
         ym0, ym1 = merc_y(LAT_MIN), merc_y(LAT_MAX)
         fila = lambda la_: int((ym1 - merc_y(la_)) / (ym1 - ym0) * alto)
         col = lambda lo_: int((lo_ - LON_MIN) / (LON_MAX - LON_MIN) * ANCHO)
-        f0, f1, c0, c1 = fila(-29.5), fila(-38.0), col(-75.0), col(-68.5)
+        f0, f1, c0, c1 = fila(cn), fila(cs), col(co), col(ce)
         img = Image.fromarray(colorear(T)[f0:f1, c0:c1]).convert("RGB")
-        k = 5; img = img.resize((img.width * k, img.height * k), Image.NEAREST)
+        k = max(2, int(round(900 / max(1, c1 - c0)))); img = img.resize((img.width * k, img.height * k), Image.NEAREST)
         dr = ImageDraw.Draw(img)
         X = lambda lo_: (col(lo_) - c0) * k; Y = lambda la_: (fila(la_) - f0) * k
         for cel in cz:
@@ -614,10 +615,10 @@ def analizar(horas, LON, LAT, px_km, mascs, dir_out, punto=("Santiago", -33.45, 
                 dr.line([(X(p[1]), Y(p[0])) for p in anillo] + [(X(anillo[0][1]), Y(anillo[0][0]))], fill=colr, width=3)
         if rayos is not None:
             for la_, lo_ in zip(*rayos):
-                if -38 <= la_ <= -29.5 and -75 <= lo_ <= -68.5:
+                if cs <= la_ <= cn and co <= lo_ <= ce:
                     dr.ellipse([X(lo_) - 4, Y(la_) - 4, X(lo_) + 4, Y(la_) + 4], outline=(200, 235, 255), width=2)
-        for n_, la_, lo_ in LUGARES:
-            if -38 <= la_ <= -29.5 and -75 <= lo_ <= -68.5:
+        for n_, la_, lo_ in LUGARES + [punto]:
+            if cs <= la_ <= cn and co <= lo_ <= ce:
                 dr.ellipse([X(lo_) - 3, Y(la_) - 3, X(lo_) + 3, Y(la_) + 3], fill=(255, 255, 255))
                 dr.text((X(lo_) + 6, Y(la_) - 6), n_, fill=(255, 255, 255))
         rr = radio_km / 111.0
@@ -633,6 +634,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--analisis", nargs="+", metavar="AAAA-MM-DDTHH:MM", help="horas UTC a analizar")
+    ap.add_argument("--punto", default="Santiago,-33.45,-70.67", help="nombre,lat,lon del punto a diagnosticar")
+    ap.add_argument("--radio", type=float, default=60.0, help="radio en km alrededor del punto")
+    ap.add_argument("--caja", default="-29.5,-38.0,-75.0,-68.5", help="recorte: lat_norte,lat_sur,lon_oeste,lon_este")
     ap.add_argument("--sitio-url", default=os.environ.get("SITIO_URL", ""))
     ap.add_argument("--salida", default=os.path.join(BASE, "site", "data"))
     a = ap.parse_args()
@@ -642,7 +646,9 @@ def main():
     print(f"Grilla {ANCHO}x{alto}")
 
     if a.analisis:
-        analizar(a.analisis, LON, LAT, px_km, mascs, os.path.join(BASE, "analisis"))
+        pn = a.punto.split(","); pt = (pn[0], float(pn[1]), float(pn[2]))
+        cj = tuple(float(x) for x in a.caja.split(","))
+        analizar(a.analisis, LON, LAT, px_km, mascs, os.path.join(BASE, "analisis"), pt, a.radio, cj)
         return
 
     if a.demo:

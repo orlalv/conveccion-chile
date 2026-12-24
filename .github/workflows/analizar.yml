@@ -6,6 +6,15 @@ on:
       horas:
         description: "Horas UTC separadas por espacio (AAAA-MM-DDTHH:MM)"
         required: true
+      punto:
+        description: "nombre,lat,lon"
+        default: "Santiago,-33.45,-70.67"
+      radio:
+        description: "radio en km"
+        default: "60"
+      caja:
+        description: "lat_norte,lat_sur,lon_oeste,lon_este"
+        default: "-29.5,-38.0,-75.0,-68.5"
 
 permissions:
   contents: read
@@ -22,7 +31,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Analizar
-        run: python procesar.py --analisis ${{ inputs.horas }}
+        run: python procesar.py --analisis ${{ inputs.horas }} --punto "${{ inputs.punto }}" --radio "${{ inputs.radio }}" --caja="${{ inputs.caja }}"
       - uses: actions/upload-artifact@v4
         with:
           name: analisis
