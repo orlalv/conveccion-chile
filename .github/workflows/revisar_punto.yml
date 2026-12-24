@@ -1,0 +1,33 @@
+name: Revisar punto (GOES resolución completa + sondeo)
+
+on:
+  workflow_dispatch:
+    inputs:
+      nombre: {description: "nombre", default: "Tocopilla"}
+      lat: {description: "lat", default: "-22.064"}
+      lon: {description: "lon", default: "-70.186"}
+      inicio: {description: "AAAA-MM-DDTHH:MM UTC", required: true}
+      fin: {description: "AAAA-MM-DDTHH:MM UTC", required: true}
+      sondeo: {description: "estación OMM del radiosondeo", default: "85442"}
+
+permissions:
+  contents: write
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python revisar_punto.py "${{ inputs.nombre }}" "${{ inputs.lat }}" "${{ inputs.lon }}" "${{ inputs.inicio }}" "${{ inputs.fin }}" 10 30 "${{ inputs.sondeo }}"
+      - name: Guardar en rama
+        if: always()
+        run: |
+          cd revision && git init -q && git checkout -q -b revision-out && git add -A
+          git -c user.name=bot -c user.email=bot@x commit -q -m "revisión [skip ci]"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" revision-out
