@@ -17,7 +17,7 @@ on:
         default: "-29.5,-38.0,-75.0,-68.5"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   analizar:
@@ -36,3 +36,8 @@ jobs:
         with:
           name: analisis
           path: analisis/
+      - name: Guardar en rama
+        run: |
+          cd analisis && git init -q && git checkout -q -b analisis-out && git add -A
+          git -c user.name=bot -c user.email=bot@x commit -q -m "análisis [skip ci]"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" analisis-out
